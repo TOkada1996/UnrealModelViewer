@@ -1,0 +1,23 @@
+# Unreal Engine generated files
+/Binaries/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+/Plugins/**/Intermediate/
+
+# Generated project files
+/*.sln
+/*.slnx
+/*.xcodeproj/
+/*.xcworkspace/
+/.vs/
+/.idea/
+*.VC.db
+*.VC.opendb
+*.suo
+*.user
+*.userprefs
+
+# Operating system files
+.DS_Store
+Thumbs.db
