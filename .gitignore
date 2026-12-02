@@ -3,6 +3,8 @@
 /DerivedDataCache/
 /Intermediate/
 /Saved/
+/Package/
+/Build/**/FileOpenOrder/
 /Plugins/**/Intermediate/
 
 # Generated project files
