@@ -84,6 +84,63 @@ Windowsパッケージ版を `-ModelPath="<FBXファイルのパス>"` で起動
 
 Windows Developmentパッケージで、開発者が回転・ズーム・パン・リセットを一通り手動で試し、問題なく動作することを確認した。開発中はリセット直後に回転するとカメラがリセット前の距離へ跳ね戻っていた。リセット時に `CameraDistance` を初期値へ戻すことで解消した。検証用コピーでは、リセット直後と移動量 `0` で回転処理を呼んだ後の両方で、初期距離が保たれることを確認した。
 
+## Phase 3 — Pixel Streaming
+
+### プラグインの選定
+
+`Pixel Streaming` と `Pixel Streaming 2` は、どちらもUnreal Engineが描画した映像をWebRTCでブラウザへ配信し、ブラウザの操作入力をUEへ返すプラグインである。従来の `Pixel Streaming` はWebRTCを直接利用する。`Pixel Streaming 2` はUE 5.5で導入されたEpicの共通通信レイヤーを利用し、BlueprintノードやC++公開APIも更新されている。従来のプラグインから移行する場合は、Pixel Streaming固有のノードやAPIの置き換えが必要になる。基本の起動手順と `-PixelStreamingURL` による接続方法は共通である。 [Epic GamesのPixel Streaming 2概要](https://dev.epicgames.com/documentation/unreal-engine/pixel-streaming-2-overview-in-unreal-engine)
+
+本プロジェクトはUE 5.8.4で `Pixel Streaming 2` を採用する。UEのバージョンに合わせ、公式のPixel Streaming Infrastructureの `UE5.8` ブランチを `Tools/PixelStreamingInfrastructure` に配置する。 [UE 5.8のInfrastructure概要](https://dev.epicgames.com/documentation/unreal-engine/pixel-streaming-infrastructure) · [UE5.8ブランチ](https://github.com/EpicGames/PixelStreamingInfrastructure/tree/UE5.8)
+
+### 構成と役割
+
+| 要素 | この構成での役割 |
+| --- | --- |
+| UnrealModelViewerとPixel Streaming 2 | 外部FBXを読み込んで描画する。プラグインが映像をキャプチャ・エンコードしてWebRTCで配信し、ブラウザから届いた入力をUEへ渡す |
+| Infrastructureの `SignallingWebServer` | ブラウザにプレイヤーページを配信し、UEとブラウザがWebRTC接続を確立するための情報交換を仲介する |
+| Infrastructureの `Frontend` | ブラウザで映像を再生し、マウスやキーボードの入力をUEへ送る |
+
+この構成では、プラグインに加えて、プレイヤーページの配信とWebRTC接続の仲介が必要になる。Infrastructureの標準サーバーとフロントエンドがこれらを担い、接続確立後はUEとブラウザの間で映像と入力をやり取りする。同一PC・1ブラウザの初期検証では、複数の視聴者へストリームを転送するSFUの起動は不要である。 [シグナリングサーバーの説明](https://github.com/EpicGames/PixelStreamingInfrastructure/blob/UE5.8/SignallingWebServer/README.md) · [Epic Gamesのネットワーク構成ガイド](https://dev.epicgames.com/documentation/unreal-engine/hosting-and-networking-guide-for-pixel-streaming-in-unreal-engine?lang=en-US)
+
+### 同一PCでの検証
+
+1. Infrastructureの `SignallingWebServer/platform_scripts/cmd/start.bat` でシグナリング・Webサーバーを起動する。
+2. `-ModelPath` に外部FBXを指定し、`-PixelStreamingURL=ws://127.0.0.1:8888` を追加してStandalone Gameを起動する。
+3. 同じPCのブラウザで `http://127.0.0.1` を開き、標準プレイヤーで映像を表示する。
+
+### 検証結果
+
+Standalone GameとWindows Developmentパッケージの両方で、同じPCのブラウザにFBXの映像が表示された。Windowsパッケージ版では、標準プレイヤーから左ドラッグで回転、ホイールでズーム、右ドラッグでパン、`R` キーでリセットできることを開発者が手動で確認した。パッケージ版のUEログでも `DefaultStreamer` へのブラウザの接続とデータチャネルの有効化を確認した。
+
+## Phase 4 — LAN内共有
+
+開発PCをホストとし、同じLANに接続した別PCのブラウザから、Windowsパッケージ版の映像表示と操作を確認する。起動するUEアプリケーションはホスト上の1インスタンスとし、ブラウザはホストのLAN内IPv4アドレスに接続する。 [Epic Gamesのネットワーク構成ガイド](https://dev.epicgames.com/documentation/unreal-engine/hosting-and-networking-guide-for-pixel-streaming-in-unreal-engine?lang=en-US)
+
+### 接続手順
+
+1. 開発PCと検証用PCを同じLANに接続する。開発PCで `ipconfig` を実行し、接続中のWi-FiまたはイーサネットのIPv4アドレスを確認する。以降は `192.168.1.25` を例とする。
+2. 開発PCで、Pixel Streaming Infrastructureの `SignallingWebServer/platform_scripts/cmd/start.bat` を実行する。コンソールでブラウザ用のHTTPポートとUE用のストリーマーポートを確認する。既定値はそれぞれ `80` と `8888`。 [UE5.8のシグナリングサーバー設定](https://github.com/EpicGames/PixelStreamingInfrastructure/blob/UE5.8/SignallingWebServer/README.md)
+3. 開発PCでWindowsパッケージ版の `start.bat` を実行する。`-ModelPath` には開発PC上のFBXを指定する。UEとシグナリングサーバーは同じPCにあるため、UEの接続先には引き続き `ws://127.0.0.1:8888` を使う。まず開発PCのブラウザで `http://127.0.0.1` を開き、配信が始まることを確認する。
+
+   ```bat
+   UnrealModelViewer.exe -ModelPath="C:\path\to\model.fbx" -PixelStreamingURL=ws://127.0.0.1:8888
+   ```
+
+4. 別PCのブラウザで `http://192.168.1.25` を開く。手順1で確認したアドレスに置き換え、HTTPポートを変更した場合はURLの末尾に `:ポート番号` を付ける。標準プレイヤーの再生ボタンを押し、開発PCが描画するモデルが映ることを確認する。 [別の端末からの接続手順](https://dev.epicgames.com/documentation/en-us/unreal-engine/getting-started-with-pixel-streaming-in-unreal-engine)
+5. 別PCのブラウザで回転、ズーム、パン、`R` キーによるリセットを順に試す。ページを再読み込みし、映像を再生して操作を再開できることも確認する。
+
+### 接続できない場合の切り分け
+
+| 症状 | 確認する箇所 |
+| --- | --- |
+| 別PCでプレイヤーページが開かない | 別PCのPowerShellで `Test-NetConnection 192.168.1.25 -Port 80` を実行する。失敗する場合は、開発PCのアドレス、サーバーの待受ポート、ファイアウォールの受信許可、ゲストWi-Fiの端末間通信制限を確認する |
+| ページは開くがストリームが表示されない | 開発PCでの映像表示と、UEおよびサーバーのログでストリーマーの接続を確認する。開発PCでは再生できる場合は、別PCとのWebRTC接続を確認する |
+| 映像は表示されるが操作できない | プレイヤーの映像領域をクリックしてから4つの操作を試す。開発PCのブラウザで再現するかを比較し、UEログにブラウザの参加とデータチャネルの有効化が記録されているか確認する |
+
+ファイアウォールに受信許可を追加する場合は、検証に使うプライベートネットワークに限定する。 [Microsoftのファイアウォール設定](https://support.microsoft.com/en-us/windows/security/firewall/risks-of-allowing-apps-through-windows-firewall)
+
+完了条件は、別PCのブラウザで映像表示、4つの操作、ページ再読み込み後の再接続ができること。検証後は、使用ブラウザ、操作結果、接続時のログを記録する。
+
 ## 開発フェーズ
 
 | フェーズ | 到達目標 |

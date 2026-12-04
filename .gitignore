@@ -7,6 +7,9 @@
 /Build/**/FileOpenOrder/
 /Plugins/**/Intermediate/
 
+# Local Pixel Streaming Infrastructure checkout
+/Tools/PixelStreamingInfrastructure/
+
 # Generated project files
 /*.sln
 /*.slnx
