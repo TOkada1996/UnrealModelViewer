@@ -21,7 +21,7 @@ Unreal Engineで3Dモデルを描画し、Pixel Streamingを通じてブラウ�
 | 項目 | 内容 |
 | --- | --- |
 | 実行環境 | Windows向けにパッケージ化したUEアプリケーション |
-| ファイル指定 | 最小検証では起動引数でローカルFBXのパスを渡す。方式決定後にファイル選択UIを追加する |
+| ファイル指定 | 配信を始める前に、開発PC上のFBXをファイル選択UIから1つ選べることを必須とする。バッチ起動ではパスを引数で指定できる |
 | 表示対象 | 外部FBX内の静的メッシュ。ベースカラーまたはディフューズ画像の相対参照を優先し、FBXに色用画像の参照がない場合は同梱画像の適用を試みる |
 | 初期配置 | メッシュの境界から中心と大きさを求め、モデルを画面内に収める。位置とサイズを調整できるようにする |
 | エラー処理 | ファイルが存在しない、読み込めない、表示可能なメッシュがない場合に理由を表示し、別のファイルで再試行できるようにする |
@@ -34,7 +34,7 @@ Unreal Engineで3Dモデルを描画し、Pixel Streamingを通じてブラウ�
 
 ### 処理の責務
 
-1. **ファイル指定** — 利用者が指定したローカルパスをインポート処理に渡す。
+1. **ファイル指定** — ホストがダイアログで選んだFBXの絶対パスを、起動スクリプトが `-ModelPath` でUEへ渡す。
 2. **インポート** — ファイルを読み込み、表示に必要なメッシュか、利用者に伝えるエラーを返す。
 3. **表示** — 読み込んだモデルを配置し、位置とサイズを調整する。モデルの境界に合わせて初期視点を設定する。
 
@@ -83,6 +83,21 @@ Windowsパッケージ版を `-ModelPath="<FBXファイルのパス>"` で起動
 ### 検証結果
 
 Windows Developmentパッケージで、開発者が回転・ズーム・パン・リセットを一通り手動で試し、問題なく動作することを確認した。開発中はリセット直後に回転するとカメラがリセット前の距離へ跳ね戻っていた。リセット時に `CameraDistance` を初期値へ戻すことで解消した。検証用コピーでは、リセット直後と移動量 `0` で回転処理を呼んだ後の両方で、初期距離が保たれることを確認した。
+
+### モデルの表示設定
+
+背景を見やすくし、モデルに濃い影が落ちないよう、`lv_viewer` の表示設定を調整した。
+
+- 環境光に `SkyLight` を使い、背景を `Sphere` と `M_AdvancedSkyDome` で表示する。
+- プロジェクト設定の自動露出を無効にし、画面内の明るさに応じた露出の自動調整を止める。
+- `DirectionalLight` と `SkyLight` の `Cast Shadows`、背景の `Sphere` と `BP_LoadMeshActor` の `ImportModel` の `Cast Shadow` を無効にする。
+- FBX表示用の `M_RuntimeModel` を `Unlit` にし、`BaseColorTexture` のRGBを `Emissive Color` に接続する。これにより、照明による明暗を加えずにテクスチャの色を表示する。
+
+設定変更後、開発者がモデルを表示し、背景と影の見え方が意図どおりであることを確認した。
+
+### 将来の表示設定
+
+利用者がビューアー上で表示設定を変更する機能は、今回の要件の対象外とする。将来の拡張では、ライティングの方向・明るさ・影の有無、モデルのマテリアル表示（`Unlit` と照明を反映する表示）、背景色や背景のプリセットを変更できるようにする。
 
 ## Phase 3 — Pixel Streaming
 
@@ -158,21 +173,23 @@ UEを `-PixelStreamingInputController=Host` で起動し、複数のブラウザ
 
 ### 共有URLの発行
 
-開発PCでシグナリングサーバーを起動し、プロジェクト直下から [Start-ViewerSession.ps1](Tools/Start-ViewerSession.ps1) を実行する。`ViewerExe` にWindowsパッケージ版の実行ファイル、`ModelPath` に開発PC上のFBX、`ViewerBaseUrl` にブラウザからアクセスする開発PCのLAN内URLを渡す。
+開発PCでシグナリングサーバーを起動し、プロジェクト直下から [Start-ViewerSession.ps1](Tools/Start-ViewerSession.ps1) を実行する。`ViewerExe` にWindowsパッケージ版の実行ファイル、`ViewerBaseUrl` にブラウザからアクセスする開発PCのLAN内URLを渡す。`ModelPath` を省略すると、Windowsのファイル選択ダイアログが開く。
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ".\Tools\Start-ViewerSession.ps1" `
-  -ViewerExe ".\Package\20261204\Windows\UnrealModelViewer.exe" `
-  -ModelPath "C:\Models\model.fbx" `
+powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -File ".\Tools\Start-ViewerSession.ps1" `
+  -ViewerExe ".\Package\Windows\UnrealModelViewer.exe" `
   -ViewerBaseUrl "http://192.168.1.25"
 ```
 
 引数のパスとIPv4アドレスは、実際の環境の値に置き換える。`-ExecutionPolicy RemoteSigned` はこの起動で使うPowerShellプロセスに適用する。 [Microsoftの実行ポリシーの説明](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
 
+ダイアログでは既存のFBXを1つ選択できる。キャンセルした場合はUEを起動せず、共有URLも発行しない。バッチなどから `-ModelPath` を指定するとダイアログを省略できる。どちらの経路でも、対象をFBXファイルとして検証してからUEへ渡す。
+
 スクリプトは起動ごとにGUIDから `StreamerId` を生成し、そのIDでWindowsパッケージ版をオフスクリーン起動する。戻り値には `StreamerId`、`ShareUrl`、`ProcessId` が含まれる。UEがシグナリングサーバーに登録された後、`ShareUrl` をブラウザで開く。
 
 ### 検証結果
 
+- 開発PCのファイル選択ダイアログでFBXを選び、発行された共有URLを開いて、選んだモデルがブラウザに表示されることを開発者が確認した。
 - 開発PCと同じLAN上のスマートフォンを同じ配信に接続し、両方に同じモデルとカメラ視点が表示されることを確認した。
 - `Host` モードでブラウザを2タブ接続し、後から接続したタブの操作が反映されず、先に接続したタブを閉じると操作権が移ることを確認した。
 - 手動で設定した `StreamerId` では指定どおりの映像が表示され、存在しないIDを指定したスマートフォンではその配信に接続できなかった。異なるFBXとIDで2つのUEインスタンスを同時に起動し、各URLが対応するモデルを表示することも確認した。
@@ -183,7 +200,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ".\Tools\Start-Vie
 | フェーズ | 到達目標 |
 | --- | --- |
 | 1. FBX読み込み | パッケージ版で外部FBXの静的メッシュを読み込み、表示する |
-| 2. ビューアー操作 | 回転、拡大・縮小、平行移動、カメラ操作、表示のリセットに対応する。背景色やライティングの変更は必要に応じて検討する |
+| 2. ビューアー操作 | 回転、拡大・縮小、平行移動、カメラ操作、表示のリセットに対応する。ライティング、マテリアル、背景の切り替えは将来の拡張とする |
 | 3. Pixel Streaming | 同一PC上でUE映像をブラウザに配信し、ブラウザ入力で操作する。Pixel Streaming Infrastructureを接続基盤とし、WebRTCとHTML / CSS / JavaScriptを使う構成を想定する |
 | 4. LAN内共有 | 開発PCをホストにし、同一LAN上の別端末から同じUEアプリケーションの映像を閲覧できるようにする |
 | 5. 共同閲覧 | 共有URLまたはセッションIDとUE側のセッションを紐付け、同じモデルとカメラ視点を複数人で共有する。複数接続時の操作権限と入力競合の扱いを決める |

@@ -5,6 +5,7 @@ Starts a packaged UnrealModelViewer session and returns its share URL.
 .DESCRIPTION
 Run the Pixel Streaming signalling server before starting a session.
 Use the host PC's LAN URL as ViewerBaseUrl when sharing with another device.
+Omit ModelPath to select one FBX in a Windows file dialog.
 The script returns once the process starts. The player can connect after
 the streamer has registered with the signalling server.
 #>
@@ -13,7 +14,6 @@ param(
     [Parameter(Mandatory)]
     [string]$ViewerExe,
 
-    [Parameter(Mandatory)]
     [string]$ModelPath,
 
     [Parameter(Mandatory)]
@@ -25,13 +25,34 @@ if ($viewer -isnot [System.IO.FileInfo] -or $viewer.Extension -ne '.exe') {
     throw 'ViewerExe must point to the packaged UnrealModelViewer executable (.exe).'
 }
 
+if (!$ViewerBaseUrl.IsAbsoluteUri -or $ViewerBaseUrl.Scheme -notin @('http', 'https') -or !$ViewerBaseUrl.Host) {
+    throw 'ViewerBaseUrl must be an absolute HTTP or HTTPS URL.'
+}
+
+if ([string]::IsNullOrWhiteSpace($ModelPath)) {
+    Add-Type -AssemblyName System.Windows.Forms
+
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog
+    try {
+        $dialog.Title = 'UnrealModelViewer - FBX'
+        $dialog.Filter = 'FBX (*.fbx)|*.fbx'
+        $dialog.Multiselect = $false
+        $dialog.CheckFileExists = $true
+
+        if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) {
+            return
+        }
+
+        $ModelPath = $dialog.FileName
+    }
+    finally {
+        $dialog.Dispose()
+    }
+}
+
 $model = Get-Item -LiteralPath $ModelPath -ErrorAction Stop
 if ($model -isnot [System.IO.FileInfo] -or $model.Extension -ne '.fbx') {
     throw 'ModelPath must point to an FBX file (.fbx).'
-}
-
-if (!$ViewerBaseUrl.IsAbsoluteUri -or $ViewerBaseUrl.Scheme -notin @('http', 'https') -or !$ViewerBaseUrl.Host) {
-    throw 'ViewerBaseUrl must be an absolute HTTP or HTTPS URL.'
 }
 
 $streamerId = [guid]::NewGuid().ToString('N')
