@@ -114,7 +114,7 @@ Standalone GameとWindows Developmentパッケージの両方で、同じPCの�
 
 ## Phase 4 — LAN内共有
 
-開発PCをホストとし、同じLANに接続した別PCのブラウザから、Windowsパッケージ版の映像表示と操作を確認する。起動するUEアプリケーションはホスト上の1インスタンスとし、ブラウザはホストのLAN内IPv4アドレスに接続する。 [Epic Gamesのネットワーク構成ガイド](https://dev.epicgames.com/documentation/unreal-engine/hosting-and-networking-guide-for-pixel-streaming-in-unreal-engine?lang=en-US)
+開発PCをホストとし、同じLANに接続した端末のブラウザから、Windowsパッケージ版の映像を閲覧できるようにする。起動するUEアプリケーションはホスト上の1インスタンスとし、ブラウザはホストのLAN内IPv4アドレスに接続する。 [Epic Gamesのネットワーク構成ガイド](https://dev.epicgames.com/documentation/unreal-engine/hosting-and-networking-guide-for-pixel-streaming-in-unreal-engine?lang=en-US)
 
 ### 接続手順
 
@@ -139,7 +139,44 @@ Standalone GameとWindows Developmentパッケージの両方で、同じPCの�
 
 ファイアウォールに受信許可を追加する場合は、検証に使うプライベートネットワークに限定する。 [Microsoftのファイアウォール設定](https://support.microsoft.com/en-us/windows/security/firewall/risks-of-allowing-apps-through-windows-firewall)
 
-完了条件は、別PCのブラウザで映像表示、4つの操作、ページ再読み込み後の再接続ができること。検証後は、使用ブラウザ、操作結果、接続時のログを記録する。
+### 検証結果
+
+同じLANに接続したスマートフォンのブラウザから、開発PCが配信する映像を表示できることを確認した。Phase 4は、この映像表示の確認をもっていったん完了とする。
+
+### 残課題
+
+- **同じLAN上の別PCからの操作確認** — 検証に使える別PCが現時点でないため未実施。別PCを用意できたら、ブラウザで回転・ズーム・パン・リセットの4操作と、ページ再読み込み後の再接続を確認する。使用ブラウザ、操作結果、接続時のログを記録する。
+- **スマートフォンからの操作対応** — 現時点でスマートフォンからの操作には未対応。タッチ操作で回転・ズーム・パン・リセットを行えるようにする作業は、今回の要件から外し、今後の対応とする。
+
+## Phase 5 — 共同閲覧
+
+### セッションと操作権
+
+1つの閲覧セッションは、外部FBXを読み込んだ1つのUEインスタンスと、その `StreamerId` で構成する。同じIDを指定したブラウザは、そのインスタンスが描画する同じモデルとカメラ視点を受信する。異なるモデルを同時に配信するときは、同じシグナリングサーバーに異なるIDでUEインスタンスを接続する。 [UE5.8の配信先選択処理](https://github.com/EpicGames/PixelStreamingInfrastructure/blob/UE5.8/Frontend/library/src/WebRtcPlayer/WebRtcPlayerController.ts#L1249)
+
+UEを `-PixelStreamingInputController=Host` で起動し、複数のブラウザが同時にカメラを動かさないようにする。最初に操作用のデータチャネルが開いたブラウザに操作権を割り当て、そのブラウザが切断した場合は、接続中の別のブラウザが操作権を引き継ぐ。
+
+### 共有URLの発行
+
+開発PCでシグナリングサーバーを起動し、プロジェクト直下から [Start-ViewerSession.ps1](Tools/Start-ViewerSession.ps1) を実行する。`ViewerExe` にWindowsパッケージ版の実行ファイル、`ModelPath` に開発PC上のFBX、`ViewerBaseUrl` にブラウザからアクセスする開発PCのLAN内URLを渡す。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File ".\Tools\Start-ViewerSession.ps1" `
+  -ViewerExe ".\Package\20261204\Windows\UnrealModelViewer.exe" `
+  -ModelPath "C:\Models\model.fbx" `
+  -ViewerBaseUrl "http://192.168.1.25"
+```
+
+引数のパスとIPv4アドレスは、実際の環境の値に置き換える。`-ExecutionPolicy RemoteSigned` はこの起動で使うPowerShellプロセスに適用する。 [Microsoftの実行ポリシーの説明](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1)
+
+スクリプトは起動ごとにGUIDから `StreamerId` を生成し、そのIDでWindowsパッケージ版をオフスクリーン起動する。戻り値には `StreamerId`、`ShareUrl`、`ProcessId` が含まれる。UEがシグナリングサーバーに登録された後、`ShareUrl` をブラウザで開く。
+
+### 検証結果
+
+- 開発PCと同じLAN上のスマートフォンを同じ配信に接続し、両方に同じモデルとカメラ視点が表示されることを確認した。
+- `Host` モードでブラウザを2タブ接続し、後から接続したタブの操作が反映されず、先に接続したタブを閉じると操作権が移ることを確認した。
+- 手動で設定した `StreamerId` では指定どおりの映像が表示され、存在しないIDを指定したスマートフォンではその配信に接続できなかった。異なるFBXとIDで2つのUEインスタンスを同時に起動し、各URLが対応するモデルを表示することも確認した。
+- `Start-ViewerSession.ps1` を呼ぶバッチを2つ用意し、それぞれに異なるFBXを指定してWindowsパッケージ版のUEインスタンスを同時に起動した。発行された2つの共有URLの `StreamerId` が異なり、ブラウザで各URLを開くと対応するFBXが表示されることを確認した。これをもってPhase 5の検証を完了とする。
 
 ## 開発フェーズ
 
@@ -148,7 +185,7 @@ Standalone GameとWindows Developmentパッケージの両方で、同じPCの�
 | 1. FBX読み込み | パッケージ版で外部FBXの静的メッシュを読み込み、表示する |
 | 2. ビューアー操作 | 回転、拡大・縮小、平行移動、カメラ操作、表示のリセットに対応する。背景色やライティングの変更は必要に応じて検討する |
 | 3. Pixel Streaming | 同一PC上でUE映像をブラウザに配信し、ブラウザ入力で操作する。Pixel Streaming Infrastructureを接続基盤とし、WebRTCとHTML / CSS / JavaScriptを使う構成を想定する |
-| 4. LAN内共有 | 開発PCをホストにし、同一LAN上の別PCから同じUEアプリケーションの映像を閲覧できるようにする |
+| 4. LAN内共有 | 開発PCをホストにし、同一LAN上の別端末から同じUEアプリケーションの映像を閲覧できるようにする |
 | 5. 共同閲覧 | 共有URLまたはセッションIDとUE側のセッションを紐付け、同じモデルとカメラ視点を複数人で共有する。複数接続時の操作権限と入力競合の扱いを決める |
 | 6. インターネット公開 | 任意の拡張として、LAN外からの接続と必要に応じたクラウド移行を検討する |
 
